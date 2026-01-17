@@ -1,20 +1,30 @@
-cmake_minimum_required(VERSION 2.8)
+# cmake_minimum_required is set in parent CMakeLists.txt
 
-if (NOT ${CMAKE_VERSION} VERSION_LESS "3.0.0")
-	cmake_policy(SET CMP0028 NEW)
-endif()
-if (NOT ${CMAKE_VERSION} VERSION_LESS "2.8.11")
-	cmake_policy(SET CMP0020 NEW)
-endif()
+# Set policies for compatibility
+cmake_policy(SET CMP0028 NEW)
+cmake_policy(SET CMP0020 NEW)
 
 if(WIN32)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /W4 /WX /wd4100 /wd4189")
 else()
-  add_definitions("-pedantic -Wall -Wextra -Werror -std=c++11")
+  set(CMAKE_CXX_STANDARD 14)
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  add_definitions("-pedantic -Wall -Wextra -Werror")
 endif()
 
 if (APPLE)
-  set(CMAKE_OSX_DEPLOYMENT_TARGET 10.9)
+  # Set minimum deployment target to 10.13 for better compatibility with modern SDKs
+  # This still allows the app to run on older macOS versions, but requires a more
+  # recent SDK for building. Users can still target 10.9+ at runtime if needed.
+  if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 10.13)
+  endif()
+  
+  # Ensure C++ standard library headers are found from the SDK
+  # The headers are in the SDK, but we need to make sure they're accessible
+  if(EXISTS "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1")
+    include_directories(SYSTEM "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1")
+  endif()
 endif()
 
 project(rclone-browser)

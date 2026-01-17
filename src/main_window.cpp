@@ -26,8 +26,10 @@ MainWindow::MainWindow() {
   QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
 
-#if !defined(Q_OS_MACOS)
+  // Get settings - needed for both conditional dark mode and unconditional usage below
   auto settings = GetSettings();
+
+#if !defined(Q_OS_MACOS)
   bool darkMode = settings->value("Settings/darkMode").toBool();
 
   // enable dark mode for Windows and Linux
@@ -63,7 +65,6 @@ MainWindow::MainWindow() {
 
   if (sysInfo == "10.9" || sysInfo == "10.10" || sysInfo == "10.11" ||
       sysInfo == "10.12" || sysInfo == "10.13") {
-    auto settings = GetSettings();
     bool darkMode = settings->value("Settings/darkMode").toBool();
     if (darkMode) {
       qApp->setStyle(QStyleFactory::create("Fusion"));
@@ -210,9 +211,7 @@ MainWindow::MainWindow() {
             R"(<h3>GUI for rclone, v)" RCLONE_BROWSER_VERSION "</h3>"
             R"(<p>Copyright &copy; 2019</p>)"
 
-            R"(<p>Current development and maintenance<br /><a href="https://github.com/kapitainsky/RcloneBrowser">kapitainsky</a></p>)"
-
-            R"(<p>New features and fixes<br /><a href="https://github.com/kapitainsky/RcloneBrowser/graphs/contributors">contributors</a></p>)"
+            R"(<p>New features and fixes<br /><a href="https://github.com/zaphodbeeblebrox3rd/RcloneBrowser/graphs/contributors">contributors</a></p>)"
 
             R"(<p>Original version<br /><a href="https://mmozeiko.github.io/RcloneBrowser">Martins Mozeiko</a></p>)"));
   });
@@ -430,7 +429,7 @@ void MainWindow::rcloneGetVersion() {
           };
 #endif
 
-          QStringList lines = version.split("\n", QString::SkipEmptyParts);
+          QStringList lines = version.split("\n", Qt::SkipEmptyParts);
           QString rclone_info2;
           QString rclone_info3;
 
@@ -590,8 +589,8 @@ void MainWindow::rcloneGetVersion() {
                                current_date);
 
             // get latest version available
-            QString url = "https://api.github.com/repos/kapitainsky/"
-                          "rclonebrowser/releases/latest";
+            QString url = "https://api.github.com/repos/zaphodbeeblebrox3rd/"
+                          "RcloneBrowser/releases/latest";
             QNetworkAccessManager manager;
             QNetworkReply *response = manager.get(QNetworkRequest(QUrl(url)));
             QEventLoop event;
@@ -625,7 +624,7 @@ void MainWindow::rcloneGetVersion() {
                           R"(New version: v)" +
                           rclone_browser_latest_version_no +
                           "</p>"
-                          R"(<p>Visit <a href="https://github.com/kapitainsky/RcloneBrowser/releases/latest">releases</a> page to download</p>)"));
+                          R"(<p>Visit <a href="https://github.com/zaphodbeeblebrox3rd/RcloneBrowser/releases/latest">releases</a> page to download</p>)"));
                 };
               };
             };
@@ -810,6 +809,7 @@ void MainWindow::rcloneListRemotes() {
             }
 #else
              // for Linux/BSD PM_ListViewIconSize stays the same
+             Q_UNUSED(darkModeIconScale);
              size = lightModeiconScale * style->pixelMetric(QStyle::PM_ListViewIconSize);
 #endif
 #else
@@ -1108,12 +1108,59 @@ void MainWindow::addMount(const QString &remote, const QString &folder) {
 
   args.append(GetRcloneConf());
   if (!opt.isEmpty()) {
-    args.append(opt.split(' '));
+    args.append(opt.split(' ', Qt::SkipEmptyParts));
   }
   args << remote << folder;
 
   UseRclonePassword(mount);
+  
+  // Connect error handler before starting
+  QObject::connect(mount, &QProcess::errorOccurred, this, [=](QProcess::ProcessError error) {
+    if (error == QProcess::FailedToStart) {
+      QMessageBox::critical(
+          this, "Mount Error",
+          QString("Failed to start rclone mount process.\n\n"
+                  "Possible causes:\n"
+                  "- rclone executable not found\n"
+                  "- macFUSE not installed (required on macOS)\n"
+                  "- Insufficient permissions\n\n"
+                  "Error: %1").arg(mount->errorString()));
+      widget->deleteLater();
+      line->deleteLater();
+      if (--mJobCount == 0) {
+        ui.tabs->setTabText(1, "Jobs");
+      } else {
+        ui.tabs->setTabText(1, QString("Jobs (%1)").arg(mJobCount));
+      }
+      if (ui.jobs->count() == 2) {
+        ui.noJobsAvailable->show();
+      }
+    }
+  });
+  
   mount->start(GetRclone(), args, QIODevice::ReadOnly);
+  
+  // Check if process started successfully
+  if (!mount->waitForStarted(3000)) {
+    QMessageBox::critical(
+        this, "Mount Error",
+        QString("Failed to start rclone mount process.\n\n"
+                "Possible causes:\n"
+                "- rclone executable not found\n"
+                "- macFUSE not installed (required on macOS)\n"
+                "- Insufficient permissions\n\n"
+                "Error: %1").arg(mount->errorString()));
+    widget->deleteLater();
+    line->deleteLater();
+    if (--mJobCount == 0) {
+      ui.tabs->setTabText(1, "Jobs");
+    } else {
+      ui.tabs->setTabText(1, QString("Jobs (%1)").arg(mJobCount));
+    }
+    if (ui.jobs->count() == 2) {
+      ui.noJobsAvailable->show();
+    }
+  }
 }
 
 void MainWindow::addStream(const QString &remote, const QString &stream) {
@@ -1168,7 +1215,7 @@ void MainWindow::addStream(const QString &remote, const QString &stream) {
   ui.jobs->insertWidget(1, line);
   ui.tabs->setTabText(1, QString("Jobs (%1)").arg(++mJobCount));
 
-  player->start(stream, QProcess::ReadOnly);
+  player->start(stream, QStringList(), QProcess::ReadOnly);
   UseRclonePassword(rclone);
   rclone->start(GetRclone(),
                 QStringList() << "cat" << GetRcloneConf() << remote,
